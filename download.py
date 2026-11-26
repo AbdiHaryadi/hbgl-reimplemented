@@ -77,13 +77,26 @@ def download_and_load(
         ignore_patterns=make_ignore_patterns(model_name, checkpoint_number)
     )
     
+    return load_pipeline(
+        model_path=str(local_dir / "models" / model_name / f"ckpt-{checkpoint_number}"),
+        max_seq_length=max_seq_length,
+        max_tgt_length=max_tgt_length,
+        label_map_path=str(local_dir / "label_map.pkl"),
+        hierarchy_path=str(local_dir / hierarchy_path),
+    )
+
+def load_pipeline(
+        model_path: str,
+        max_seq_length: int,
+        max_tgt_length: int,
+        label_map_path: str,
+        hierarchy_path: str,
+):
     args = HBGLPipelineArguments(
         tokenizer_name="bert-base-uncased",
         max_seq_length=max_seq_length,
         max_tgt_length=max_tgt_length, # Depth maximum + 1
-        add_vocab_file=str(local_dir / "label_map.pkl"),
-        hierarchy_path=str(local_dir / hierarchy_path),
+        add_vocab_file=label_map_path,
+        hierarchy_path=hierarchy_path,
     )
-    model_path = str(local_dir / "models" / model_name / f"ckpt-{checkpoint_number}")
-
     return HBGLPipeline(args=args, model_path=model_path)
