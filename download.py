@@ -69,13 +69,12 @@ def download_and_load(
         max_seq_length: int,
         max_tgt_length: int,
         hierarchy_path: str,
+        local_dir: Path | None = None,
 ):
-    local_dir = Path(".")
-    huggingface_hub.snapshot_download(
-        repo_id=repo_id,
-        local_dir=local_dir,
-        ignore_patterns=make_ignore_patterns(model_name, checkpoint_number)
-    )
+    if local_dir is None:
+        local_dir = Path(".")
+    
+    download_model(repo_id, model_name, checkpoint_number, local_dir)
     
     return load_pipeline(
         model_path=str(local_dir / "models" / model_name / f"ckpt-{checkpoint_number}"),
@@ -83,6 +82,21 @@ def download_and_load(
         max_tgt_length=max_tgt_length,
         label_map_path=str(local_dir / "label_map.pkl"),
         hierarchy_path=str(local_dir / hierarchy_path),
+    )
+
+def download_model(
+        repo_id: str,
+        model_name: str,
+        checkpoint_number: int,
+        local_dir: Path | None = None,
+):
+    if local_dir is None:
+        local_dir = Path(".")
+    
+    huggingface_hub.snapshot_download(
+        repo_id=repo_id,
+        local_dir=local_dir,
+        ignore_patterns=make_ignore_patterns(model_name, checkpoint_number)
     )
 
 def load_pipeline(
