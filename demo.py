@@ -1,9 +1,8 @@
 import gradio as gr
 import numpy as np
 import pandas as pd
-import torch
 
-from pipeline import HBGLPipelineArguments, HBGLPipeline
+from pipeline import HBGLPipelineArguments, HBGLPipeline, HBGLPipelineOutput
 
 def list_to_set_text(x: list[str]):
     if len(x) > 0:
@@ -11,7 +10,13 @@ def list_to_set_text(x: list[str]):
     else:
         return "∅"
 
-def format_for_summary(result: list[str], named_traces: list[list[str]]):
+def format_for_summary(output: HBGLPipelineOutput | None):
+    if output is None:
+        return ""
+
+    result = output.predictions
+    named_traces = output.named_traces
+    
     result_text = list_to_set_text(result)
     named_traces_text = "\n".join([
         f"Tingkat {level_index + 1}: " + list_to_set_text(trace)
@@ -19,8 +24,12 @@ def format_for_summary(result: list[str], named_traces: list[list[str]]):
     ])
     return result_text + "\n\n" + named_traces_text
 
-def visualize_agrad(tokens: list[str], agrads_result: list[torch.Tensor], level: int, is_global_scale: bool):
-    # agrads_result: list[list[float]], but list[float] is in Tensor.
+def visualize_agrad(output: HBGLPipelineOutput | None, level: int, is_global_scale: bool):
+    if output is None:
+        return []
+    
+    tokens = output.tokens
+    agrads_result = output.agrads
     level_index = level - 1
     if is_global_scale:
         abs_std = np.abs(np.asarray([y for x in agrads_result for y in x])).std()
@@ -43,40 +52,12 @@ def visualize_agrad(tokens: list[str], agrads_result: list[torch.Tensor], level:
     except ValueError:
         raise gr.Error("Cannot zip tokens and scores, possibly because of unequal length. .-.")
 
-    return (
-        highlighted_text_output
-    )
+    return highlighted_text_output
 
-def show_prediction_per_level(named_traces: list[list[str]], level: int):
+def show_prediction_per_level(output: HBGLPipelineOutput | None, level: int):
     level_index = level - 1
-    return list_to_set_text(named_traces[level_index])
-
-def show_dataframe(tokens: list[str], agrads_result: list[torch.Tensor]):
-    # agrads_result: list[list[float]], but list[float] is in Tensor.
-    max_level = len(agrads_result)
-    rows = []
-    for token in ["[CLS]"] + tokens + ["[SEP]"]:
-        token_index = len(rows)
-        rows.append({"token": token} | {
-            f"agrad_{level_index + 1}": agrads[token_index].item()
-            for level_index, agrads in enumerate(agrads_result)
-        })
-
-    mask_rows = []
-    label_rows = []
-    for level_index in range(max_level):
-        token_index = len(rows) + len(mask_rows)
-        mask_rows.append({"token": "[MASK]"} | {
-            f"agrad_{level_index + 1}": (agrads[token_index].item() if token_index == len(agrads) - 1 else None)
-            for level_index, agrads in enumerate(agrads_result)
-        })
-        label_rows.append({"token": f"[u{level_index + 1}]"} | {
-            f"agrad_{level_index + 1}": (agrads[token_index].item() if token_index < len(agrads) - 1 else None)
-            for level_index, agrads in enumerate(agrads_result)
-        })
-
-    rows = rows + mask_rows + label_rows
-    return pd.DataFrame(rows)
+    named_traces = [] if output is None else output.named_traces[level_index]
+    return list_to_set_text(named_traces)
 
 class Demo:
     def __init__(self, pipeline: HBGLPipeline):
@@ -92,7 +73,7 @@ class Demo:
                 with gr.Column():
                     prediction_result = gr.Textbox(
                         label="Hasil Prediksi Keseluruhan",
-                        value=format_for_summary([], [[] for _ in range(self.pipeline.max_tgt_length)])
+                        value=format_for_summary(None)
                     )
 
             with gr.Row():
@@ -103,40 +84,73 @@ class Demo:
 
             highlighted_text = gr.HighlightedText(label="AGrad (sorotan)", value=[])
             is_global_scale = gr.Checkbox(label="Skala warna global", value=False)
-            dataframe = gr.DataFrame(label="AGrad (rincian)", value=pd.DataFrame(columns=["token"] + [
-                f"agrad_{level_index + 1}" for level_index in range(self.pipeline.max_tgt_length)
-            ]))
+            dataframe = gr.DataFrame(label="AGrad (rincian)", value=self.get_default_dataframe())
 
-            named_traces = gr.State([[] for _ in range(self.pipeline.max_tgt_length)])
-            tokens = gr.State([])
-            agrads_result = gr.State([[] for _ in range(self.pipeline.max_tgt_length)])
+            output = gr.State(None)
             gr.on(
                 triggers=[text.submit, predict_button.click],
-                fn=self.predict, inputs=text, outputs=[prediction_result, named_traces, tokens, agrads_result]
+                fn=self.predict, inputs=text, outputs=[output]
             )
             gr.on(
-                triggers=[tokens.change, agrads_result.change, level_slider.change, is_global_scale.change],
-                fn=visualize_agrad, inputs=[tokens, agrads_result, level_slider, is_global_scale],
+                triggers=[output.change, level_slider.change, is_global_scale.change],
+                fn=visualize_agrad, inputs=[output, level_slider, is_global_scale],
                 outputs=highlighted_text
             )
             gr.on(
-                triggers=[tokens.change, agrads_result.change],
-                fn=show_dataframe, inputs=[tokens, agrads_result], outputs=dataframe
+                triggers=[output.change],
+                fn=self.show_dataframe, inputs=[output], outputs=dataframe
             )
             gr.on(
-                triggers=[named_traces.change, level_slider.change],
-                fn=show_prediction_per_level, inputs=[named_traces, level_slider], outputs=level_prediction_result
+                triggers=[output.change, level_slider.change],
+                fn=show_prediction_per_level, inputs=[output, level_slider], outputs=level_prediction_result
+            )
+            gr.on(
+                triggers=[output.change],
+                fn=format_for_summary, inputs=[output], outputs=prediction_result
             )
 
         demo.launch()
 
     def predict(self, text: str):
-        pipeline_result = self.pipeline.new_forward([text]).index_access(0)
-        result = pipeline_result.predictions
-        named_traces = pipeline_result.named_traces
-        tokens = pipeline_result.tokens
-        agrads_result = pipeline_result.agrads
-        return format_for_summary(result, named_traces), named_traces, tokens, agrads_result
+        return self.pipeline.new_forward([text]).index_access(0)
+
+    def show_dataframe(self, output: HBGLPipelineOutput | None):
+        if output is None:
+            return self.get_default_dataframe()
+        
+        tokens = output.tokens
+        agrads_result = output.agrads
+        
+        # agrads_result: list[list[float]], but list[float] is in Tensor.
+        max_level = len(agrads_result)
+        rows = []
+        for token in ["[CLS]"] + tokens + ["[SEP]"]:
+            token_index = len(rows)
+            rows.append({"token": token} | {
+                f"agrad_{level_index + 1}": agrads[token_index].item()
+                for level_index, agrads in enumerate(agrads_result)
+            })
+
+        mask_rows = []
+        label_rows = []
+        for level_index in range(max_level):
+            token_index = len(rows) + len(mask_rows)
+            mask_rows.append({"token": "[MASK]"} | {
+                f"agrad_{level_index + 1}": (agrads[token_index].item() if token_index == len(agrads) - 1 else None)
+                for level_index, agrads in enumerate(agrads_result)
+            })
+            label_rows.append({"token": f"[u{level_index + 1}]"} | {
+                f"agrad_{level_index + 1}": (agrads[token_index].item() if token_index < len(agrads) - 1 else None)
+                for level_index, agrads in enumerate(agrads_result)
+            })
+
+        rows = rows + mask_rows + label_rows
+        return pd.DataFrame(rows)
+
+    def get_default_dataframe(self):
+        return pd.DataFrame(columns=["token"] + [
+            f"agrad_{level_index + 1}" for level_index in range(self.pipeline.max_tgt_length)
+        ])
 
 if __name__ == "__main__":
     pipeline = HBGLPipeline(
