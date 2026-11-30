@@ -59,60 +59,41 @@ def show_prediction_per_level(output: HBGLPipelineOutput | None, level: int):
     named_traces = [] if output is None else output.named_traces[level_index]
     return list_to_set_text(named_traces)
 
-class Demo:
-    def __init__(self, pipeline: HBGLPipeline):
-        self.pipeline = pipeline
+class DemoOutput:
+    def __init__(self, input_state: gr.State, max_tgt_length: int):
+        self.max_tgt_length = max_tgt_length
 
-    def launch(self):
-        with gr.Blocks() as demo:
-            with gr.Row():
-                with gr.Column():
-                    text = gr.Textbox(label="Teks")
-                    predict_button = gr.Button("Prediksi")
-
-                with gr.Column():
-                    prediction_result = gr.Textbox(
-                        label="Hasil Prediksi Keseluruhan",
-                        value=format_for_summary(None)
-                    )
-
-            with gr.Row():
-                level_slider = gr.Slider(
-                    minimum=1, maximum=5, step=1, value=1, label="Tingkat"
-                )
-                level_prediction_result = gr.Textbox(label="Hasil Prediksi Spesifik Tingkat", value=list_to_set_text([]))
-
-            highlighted_text = gr.HighlightedText(label="AGrad (sorotan)", value=[])
-            is_global_scale = gr.Checkbox(label="Skala warna global", value=False)
-            dataframe = gr.DataFrame(label="AGrad (rincian)", value=self.get_default_dataframe())
-
-            output = gr.State(None)
-            gr.on(
-                triggers=[text.submit, predict_button.click],
-                fn=self.predict, inputs=text, outputs=[output]
+        prediction_result = gr.Textbox(
+            label="Hasil Prediksi Keseluruhan",
+            value=format_for_summary(None)
+        )
+        with gr.Row():
+            level_slider = gr.Slider(
+                minimum=1, maximum=5, step=1, value=1, label="Tingkat"
             )
-            gr.on(
-                triggers=[output.change, level_slider.change, is_global_scale.change],
-                fn=visualize_agrad, inputs=[output, level_slider, is_global_scale],
-                outputs=highlighted_text
-            )
-            gr.on(
-                triggers=[output.change],
-                fn=self.show_dataframe, inputs=[output], outputs=dataframe
-            )
-            gr.on(
-                triggers=[output.change, level_slider.change],
-                fn=show_prediction_per_level, inputs=[output, level_slider], outputs=level_prediction_result
-            )
-            gr.on(
-                triggers=[output.change],
-                fn=format_for_summary, inputs=[output], outputs=prediction_result
-            )
+            level_prediction_result = gr.Textbox(label="Hasil Prediksi Spesifik Tingkat", value=list_to_set_text([]))
 
-        demo.launch()
+        highlighted_text = gr.HighlightedText(label="AGrad (sorotan)", value=[])
+        is_global_scale = gr.Checkbox(label="Skala warna global", value=False)
+        dataframe = gr.DataFrame(label="AGrad (rincian)", value=self.get_default_dataframe())
 
-    def predict(self, text: str):
-        return self.pipeline.new_forward([text]).index_access(0)
+        gr.on(
+            triggers=[input_state.change, level_slider.change, is_global_scale.change],
+            fn=visualize_agrad, inputs=[input_state, level_slider, is_global_scale],
+            outputs=highlighted_text
+        )
+        gr.on(
+            triggers=[input_state.change],
+            fn=self.show_dataframe, inputs=[input_state], outputs=dataframe
+        )
+        gr.on(
+            triggers=[input_state.change, level_slider.change],
+            fn=show_prediction_per_level, inputs=[input_state, level_slider], outputs=level_prediction_result
+        )
+        gr.on(
+            triggers=[input_state.change],
+            fn=format_for_summary, inputs=[input_state], outputs=prediction_result
+        )
 
     def show_dataframe(self, output: HBGLPipelineOutput | None):
         if output is None:
@@ -122,7 +103,6 @@ class Demo:
         agrads_result = output.agrads
         
         # agrads_result: list[list[float]], but list[float] is in Tensor.
-        max_level = len(agrads_result)
         rows = []
         for token in ["[CLS]"] + tokens + ["[SEP]"]:
             token_index = len(rows)
@@ -131,26 +111,28 @@ class Demo:
                 for level_index, agrads in enumerate(agrads_result)
             })
 
-        mask_rows = []
-        label_rows = []
-        for level_index in range(max_level):
-            token_index = len(rows) + len(mask_rows)
-            mask_rows.append({"token": "[MASK]"} | {
-                f"agrad_{level_index + 1}": (agrads[token_index].item() if token_index == len(agrads) - 1 else None)
-                for level_index, agrads in enumerate(agrads_result)
-            })
-            label_rows.append({"token": f"[u{level_index + 1}]"} | {
-                f"agrad_{level_index + 1}": (agrads[token_index].item() if token_index < len(agrads) - 1 else None)
-                for level_index, agrads in enumerate(agrads_result)
-            })
-
-        rows = rows + mask_rows + label_rows
-        return pd.DataFrame(rows)
-
     def get_default_dataframe(self):
         return pd.DataFrame(columns=["token"] + [
-            f"agrad_{level_index + 1}" for level_index in range(self.pipeline.max_tgt_length)
+            f"agrad_{level_index + 1}" for level_index in range(self.max_tgt_length)
         ])
+
+class DemoInput:
+    def __init__(self, pipeline: HBGLPipeline):
+        self.pipeline = pipeline
+        self.output_state = gr.State(None)
+
+        text = gr.Textbox(label="Teks")
+        predict_button = gr.Button("Prediksi")
+        gr.on(
+            triggers=[text.submit, predict_button.click],
+            fn=self.predict, inputs=text, outputs=[self.output_state]
+        )
+
+    def predict(self, text: str):
+        return self.pipeline.new_forward([text]).index_access(0)
+
+    def get_output_state(self):
+        return self.output_state
 
 if __name__ == "__main__":
     pipeline = HBGLPipeline(
@@ -163,5 +145,10 @@ if __name__ == "__main__":
         ),
         model_path="models/bgc/ckpt-96000"
     )
-    demo = Demo(pipeline)
+    with gr.Blocks() as demo:
+        demo_input = DemoInput(pipeline)
+        DemoOutput(
+            input_state=demo_input.get_output_state(),
+            max_tgt_length=pipeline.max_tgt_length,
+        )
     demo.launch()
