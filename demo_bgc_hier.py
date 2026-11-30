@@ -16,9 +16,7 @@ if __name__ == "__main__":
         model_path="models/bgc/ckpt-96000"
     )
     with gr.Blocks() as demo:
-        demo_input = DemoInput(pipeline)
-        DemoOutput(
-            input_state=demo_input.get_output_state(),
-            max_tgt_length=pipeline.max_tgt_length,
-        )
+        demo_input = DemoInput()
+        demo_output = DemoOutput(pipeline)
+        demo_output.connect(demo_input)
     demo.launch()
