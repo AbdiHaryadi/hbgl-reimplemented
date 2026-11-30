@@ -5,31 +5,11 @@ import torch
 
 from pipeline import HBGLPipelineArguments, HBGLPipeline
 
-# This is only work on local for now.
-pipeline = HBGLPipeline(
-    args=HBGLPipelineArguments(
-        tokenizer_name="bert-base-uncased",
-        max_seq_length=500,
-        max_tgt_length=5, # Depth maximum + 1
-        add_vocab_file="data/bgc/label_map.pkl",
-        hierarchy_path="data/bgc/bgc.taxonomy",
-    ),
-    model_path="models/bgc/ckpt-96000"
-)
-
 def list_to_set_text(x: list[str]):
     if len(x) > 0:
         return "{" + ", ".join(x) + "}"
     else:
         return "∅"
-
-def predict(text: str):
-    pipeline_result = pipeline.new_forward([text]).index_access(0)
-    result = pipeline_result.predictions
-    named_traces = pipeline_result.named_traces
-    tokens = pipeline_result.tokens
-    agrads_result = pipeline_result.agrads
-    return format_for_summary(result, named_traces), named_traces, tokens, agrads_result
 
 def format_for_summary(result: list[str], named_traces: list[list[str]]):
     result_text = list_to_set_text(result)
@@ -98,49 +78,76 @@ def show_dataframe(tokens: list[str], agrads_result: list[torch.Tensor]):
     rows = rows + mask_rows + label_rows
     return pd.DataFrame(rows)
 
-with gr.Blocks() as demo:
-    with gr.Row():
-        with gr.Column():
-            text = gr.Textbox(label="Teks")
-            predict_button = gr.Button("Prediksi")
+class Demo:
+    def __init__(self, pipeline: HBGLPipeline):
+        self.pipeline = pipeline
 
-        with gr.Column():
-            prediction_result = gr.Textbox(
-                label="Hasil Prediksi Keseluruhan",
-                value=format_for_summary([], [[] for _ in range(pipeline.max_tgt_length)])
+    def launch(self):
+        with gr.Blocks() as demo:
+            with gr.Row():
+                with gr.Column():
+                    text = gr.Textbox(label="Teks")
+                    predict_button = gr.Button("Prediksi")
+
+                with gr.Column():
+                    prediction_result = gr.Textbox(
+                        label="Hasil Prediksi Keseluruhan",
+                        value=format_for_summary([], [[] for _ in range(self.pipeline.max_tgt_length)])
+                    )
+
+            with gr.Row():
+                level_slider = gr.Slider(
+                    minimum=1, maximum=5, step=1, value=1, label="Tingkat"
+                )
+                level_prediction_result = gr.Textbox(label="Hasil Prediksi Spesifik Tingkat", value=list_to_set_text([]))
+
+            highlighted_text = gr.HighlightedText(label="AGrad (sorotan)", value=[])
+            is_global_scale = gr.Checkbox(label="Skala warna global", value=False)
+            dataframe = gr.DataFrame(label="AGrad (rincian)", value=pd.DataFrame(columns=["token"] + [
+                f"agrad_{level_index + 1}" for level_index in range(self.pipeline.max_tgt_length)
+            ]))
+
+            named_traces = gr.State([[] for _ in range(self.pipeline.max_tgt_length)])
+            tokens = gr.State([])
+            agrads_result = gr.State([[] for _ in range(self.pipeline.max_tgt_length)])
+            gr.on(
+                triggers=[text.submit, predict_button.click],
+                fn=self.predict, inputs=text, outputs=[prediction_result, named_traces, tokens, agrads_result]
+            )
+            gr.on(
+                triggers=[tokens.change, agrads_result.change, level_slider.change, is_global_scale.change],
+                fn=visualize_agrad, inputs=[tokens, agrads_result, level_slider, is_global_scale],
+                outputs=highlighted_text
+            )
+            gr.on(
+                triggers=[tokens.change, agrads_result.change],
+                fn=show_dataframe, inputs=[tokens, agrads_result], outputs=dataframe
+            )
+            gr.on(
+                triggers=[named_traces.change, level_slider.change],
+                fn=show_prediction_per_level, inputs=[named_traces, level_slider], outputs=level_prediction_result
             )
 
-    with gr.Row():
-        level_slider = gr.Slider(
-            minimum=1, maximum=5, step=1, value=1, label="Tingkat"
-        )
-        level_prediction_result = gr.Textbox(label="Hasil Prediksi Spesifik Tingkat", value=list_to_set_text([]))
+        demo.launch()
 
-    highlighted_text = gr.HighlightedText(label="AGrad (sorotan)", value=[])
-    is_global_scale = gr.Checkbox(label="Skala warna global", value=False)
-    dataframe = gr.DataFrame(label="AGrad (rincian)", value=pd.DataFrame(columns=["token"] + [
-        f"agrad_{level_index + 1}" for level_index in range(pipeline.max_tgt_length)
-    ]))
+    def predict(self, text: str):
+        pipeline_result = self.pipeline.new_forward([text]).index_access(0)
+        result = pipeline_result.predictions
+        named_traces = pipeline_result.named_traces
+        tokens = pipeline_result.tokens
+        agrads_result = pipeline_result.agrads
+        return format_for_summary(result, named_traces), named_traces, tokens, agrads_result
 
-    named_traces = gr.State([[] for _ in range(pipeline.max_tgt_length)])
-    tokens = gr.State([])
-    agrads_result = gr.State([[] for _ in range(pipeline.max_tgt_length)])
-    gr.on(
-        triggers=[text.submit, predict_button.click],
-        fn=predict, inputs=text, outputs=[prediction_result, named_traces, tokens, agrads_result]
+if __name__ == "__main__":
+    pipeline = HBGLPipeline(
+        args=HBGLPipelineArguments(
+            tokenizer_name="bert-base-uncased",
+            max_seq_length=500,
+            max_tgt_length=5, # Depth maximum + 1
+            add_vocab_file="data/bgc/label_map.pkl",
+            hierarchy_path="data/bgc/bgc.taxonomy",
+        ),
+        model_path="models/bgc/ckpt-96000"
     )
-    gr.on(
-        triggers=[tokens.change, agrads_result.change, level_slider.change, is_global_scale.change],
-        fn=visualize_agrad, inputs=[tokens, agrads_result, level_slider, is_global_scale],
-        outputs=highlighted_text
-    )
-    gr.on(
-        triggers=[tokens.change, agrads_result.change],
-        fn=show_dataframe, inputs=[tokens, agrads_result], outputs=dataframe
-    )
-    gr.on(
-        triggers=[named_traces.change, level_slider.change],
-        fn=show_prediction_per_level, inputs=[named_traces, level_slider], outputs=level_prediction_result
-    )
-
-demo.launch()
+    demo = Demo(pipeline)
+    demo.launch()
