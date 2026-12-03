@@ -66,6 +66,20 @@ class HBGLPipelineOutput:
         ]
 
     @property
+    def valid_named_traces(self):
+        result: list[list[str]] = []
+        for trace in self.named_traces:
+            if (len(trace) == 0) or (len(trace) == 1 and trace[0] == "[SEP]"):
+                break
+
+            result_per_level: list[str] = []
+            for label in trace:
+                if label not in result_per_level and label != "[SEP]":
+                    result_per_level.append(label)
+            result.append(result_per_level)
+        return result
+
+    @property
     def prediction_ids(self):
         result: list[int] = []
         for trace in self.traces:
@@ -124,6 +138,23 @@ class HBGLPipelineBatchOutput:
                 for label in trace:
                     if label not in result and label != "[SEP]":
                         result.append(label)
+            batch_result.append(result)
+        return batch_result
+
+    @property
+    def valid_named_traces_list(self):
+        batch_result: list[list[list[str]]] = []
+        for named_traces in self.named_traces_list:
+            result: list[list[str]] = []
+            for trace in named_traces:
+                if (len(trace) == 0) or (len(trace) == 1 and trace[0] == "[SEP]"):
+                    break
+
+                result_per_level: list[str] = []
+                for label in trace:
+                    if label not in result_per_level and label != "[SEP]":
+                        result_per_level.append(label)
+                result.append(result_per_level)
             batch_result.append(result)
         return batch_result
 
@@ -409,11 +440,12 @@ class HBGLPipeline:
         loss_fct = torch.nn.BCEWithLogitsLoss(reduction="none")
         total_loss = torch.zeros(output.batch_size, device=get_device())
         batch_mask = torch.ones(output.batch_size, 1, 1).to(get_device())
+
         for level_index, logits in enumerate(output.batch_logits_per_level):
             target = torch.zeros_like(logits[:, :, 1:], dtype=torch.float)
             for batch_idx, target_ids in enumerate(target_ids_list):
                 if level_index == len(target_ids) or len(target_ids[level_index]) == 0:
-                    raise NotImplementedError
+                    pass
                 else:
                     for target_id in target_ids[level_index]:
                         target[batch_idx, :, target_id] = 1

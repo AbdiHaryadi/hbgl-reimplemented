@@ -15,7 +15,7 @@ def format_for_summary(output: HBGLPipelineOutput | None):
         return ""
 
     result = output.predictions
-    named_traces = output.named_traces
+    named_traces = output.valid_named_traces
     
     result_text = list_to_set_text(result)
     named_traces_text = "\n".join([
@@ -56,7 +56,14 @@ def visualize_agrad(output: HBGLPipelineOutput | None, level: int, is_global_sca
 
 def show_prediction_per_level(output: HBGLPipelineOutput | None, level: int):
     level_index = level - 1
-    named_traces = [] if output is None else output.named_traces[level_index]
+    if output is None:
+        named_traces = []
+    else:
+        valid_named_traces = output.valid_named_traces
+        if len(valid_named_traces) <= level_index:
+            named_traces = []
+        else:
+            named_traces = valid_named_traces[level_index]
     return list_to_set_text(named_traces)
 
 class DemoInput:

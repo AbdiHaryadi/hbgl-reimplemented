@@ -4,7 +4,7 @@ from demo_components import DemoInput, DemoOutput
 from pipeline import HBGLPipeline, HBGLPipelineArguments
 
 
-if __name__ == "__main__":
+def init_local_bgc_hierarchical():
     pipeline = HBGLPipeline(
         args=HBGLPipelineArguments(
             tokenizer_name="bert-base-uncased",
@@ -15,6 +15,10 @@ if __name__ == "__main__":
         ),
         model_path="models/bgc/ckpt-96000"
     )
+    return pipeline
+
+if __name__ == "__main__":
+    pipeline = init_local_bgc_hierarchical()
     with gr.Blocks() as demo:
         demo_input = DemoInput()
         demo_output = DemoOutput(pipeline)
