@@ -4,7 +4,6 @@ import math
 import os
 import shutil
 
-import safetensors.torch
 import torch
 from torch.optim import AdamW
 from torch.utils.data import DataLoader, DistributedSampler, SequentialSampler
@@ -35,11 +34,6 @@ def get_max_epoch_model(output_dir):
         return max(both_set)
     else:
         return None
-
-def load_model_state_dict(path):
-    with open(path, "rb") as f:
-        b = f.read()
-    return safetensors.torch.load(b)
 
 def get_checkpoint_state_dict(output_dir, ckpt):
     model_recover_checkpoint = os.path.join(output_dir, "ckpt-%d" % ckpt, WEIGHTS_NAME)
