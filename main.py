@@ -148,8 +148,8 @@ def main(
     else:
         trainer = InterruptableHBGLTrainer(args, interrupt_steps=interrupt_steps)
     best_macro_f1_path, best_micro_f1_path = trainer.train(training_features, model, tokenizer)
-    if args.test_file:
-        test(args, best_macro_f1_path, best_micro_f1_path)
+    print(f"{best_macro_f1_path=}")
+    print(f"{best_micro_f1_path=}")
 
 def assert_correct_target_id(
         old_vocab_size: int,
