@@ -238,7 +238,7 @@ def buf_to_traces(
     predictions = torch.sigmoid(outputs.logits) > 0.5
 
     # Perlu ubah ke nilai ... I don't know, yang nilai-nilai puluhan ribu itu loh.
-    text_vocab_size = int(model.bert.embeddings.word_embeddings.num_embeddings)  # type: ignore
+    text_vocab_size = int(to_base_model(model).bert.embeddings.word_embeddings.num_embeddings)  # type: ignore
     _pred_ids: list[torch.Tensor] = []
     device = predictions.device
     for i in range(predictions.shape[0]):
