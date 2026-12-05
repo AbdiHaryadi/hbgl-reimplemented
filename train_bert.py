@@ -230,7 +230,6 @@ class BERTTrainer:
                         )
                                     
                         self.after_evaluate_step()
-                        raise NotImplementedError("Okekah?")
     
         return self.model_manager.best_macro_f1_path, self.model_manager.best_micro_f1_path
 
