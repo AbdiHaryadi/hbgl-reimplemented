@@ -205,7 +205,7 @@ class HBGLTrainer:
         optimizer = prepare_optimizer(self.args, base_model, checkpoint_state_dict)
         model = prepare_model(self.args, base_model)
     
-        per_node_train_batch_size = self.args.per_gpu_train_batch_size * self.args.n_gpu * self.args.gradient_accumulation_steps
+        per_node_train_batch_size = self.args.per_node_train_batch_size
         train_batch_size = per_node_train_batch_size * (torch.distributed.get_world_size() if self.args.local_rank != -1 else 1)
     
         if self.args.num_training_steps == -1:

@@ -70,6 +70,14 @@ class HBGLTrainingArguments:
         else:
             return torch.device("cuda", self.local_rank)
 
+    @property
+    def per_node_train_batch_size(self):
+        if self.n_gpu > 0:
+            return self.per_gpu_train_batch_size * self.n_gpu * self.gradient_accumulation_steps
+        else:
+            print("Warning: CPU is used, ignoring n_gpu")
+            return self.per_gpu_train_batch_size * self.gradient_accumulation_steps
+
 def parse_to_training_arguments(args=None):
     """
     Taken from https://github.com/kongds/HBGL/blob/master/run.py
