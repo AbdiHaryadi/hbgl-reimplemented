@@ -98,7 +98,8 @@ class BERTTrainer:
             checkpoint_state_dict = None
         else:
             raise ValueError("No recover step, and base_model is not given.")
-    
+
+        text_vocab_size = int(base_model.bert.embeddings.word_embeddings.num_embeddings)  # type: ignore
         base_model.to(self.args.device)  # type: ignore
 
         # Remove amp things
@@ -154,7 +155,6 @@ class BERTTrainer:
     
             model.train()
             model.zero_grad()
-            text_vocab_size = int(model.bert.embeddings.word_embeddings.num_embeddings)  # type: ignore
     
             for step, batch in enumerate(train_iterator):
                 if self.get_current_global_step() > self.args.num_training_steps:
