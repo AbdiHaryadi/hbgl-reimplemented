@@ -82,6 +82,7 @@ LabelToIdType = dict[LabelType, int]
 class LabelMapper:
     def __init__(self, label_to_id_map: LabelToIdType):
         self.label_to_id_map = label_to_id_map
+        self.id_to_label_map = {v: k for k, v in self.label_to_id_map.items()}
 
     def get_all_labels(self):
         return list(self.label_to_id_map.keys())
@@ -92,6 +93,10 @@ class LabelMapper:
     def label_to_id(self, label: LabelType):
         # Kinda coupled with LabelHierarchy, but it's okay for now.
         return self.label_to_id_map[label] if label != HIERARCHY_ROOT_NAME else -1
+
+    def id_to_label(self, label_id: int):
+        # Kinda coupled with LabelHierarchy, but it's okay for now.
+        return self.id_to_label_map[label_id]
 
     def label_to_token(self, label: LabelType):
         return id_to_label_token(self.label_to_id(label))

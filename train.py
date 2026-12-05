@@ -412,11 +412,12 @@ def create_train_dataset(
         train_batch_size: int,
         global_step: int
 ):
+    assert model.bert.embeddings.word_embeddings.num_embeddings == len(tokenizer)
     train_dataset = Seq2seqDatasetForBert(
         features=training_features,
         max_source_len=args.max_source_seq_length,
         max_target_len=args.max_target_seq_length,
-        vocab_size=model.bert.embeddings.word_embeddings.num_embeddings,
+        vocab_size=len(tokenizer),
         tokenizer=tokenizer,
         offset=train_batch_size * global_step,
         num_training_instances=train_batch_size * args.num_training_steps,

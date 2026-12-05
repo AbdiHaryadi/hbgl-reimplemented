@@ -406,6 +406,29 @@ class BertModelIncr(HBGLBertModelForDecoding):
         return self.encoder.get_last_attention_probs_in_last_layer()
 
 
+def output_ids_postprocess_1(output_ids: list[list[torch.Tensor]]):
+    _output_ids: list[list[int]] = [[] for _ in output_ids[0]]
+    for i, _ in enumerate(_output_ids):
+        temp = torch.cat([j[i] for j in output_ids], dim=0)
+        index = 10000
+        for index, d in enumerate(temp.tolist()):
+            if d == 102: break
+        _output_ids[i] = sorted(list(set(temp.tolist()[:index])), reverse=True)
+    return _output_ids
+
+def output_ids_postprocess_2(temp: list[list[int]], device: torch.device):
+    PAD_TOKEN_ID = 0
+    MAX_LABEL_OUTPUT_LENGTH = 20
+    
+    _output_ids: list[torch.Tensor] = []
+    for oi in temp:
+        padded = oi + [PAD_TOKEN_ID] * (MAX_LABEL_OUTPUT_LENGTH - len(oi))
+        if len(oi) > MAX_LABEL_OUTPUT_LENGTH:
+            print(f"Warning: It's possible to get higher length like {len(oi)}. Increase max label output length in the future")
+            padded = padded[:MAX_LABEL_OUTPUT_LENGTH]
+        _output_ids.append(torch.tensor(padded, dtype=torch.long, device=device).unsqueeze(0))
+    return _output_ids
+
 class BertForSeq2SeqDecoder(BertPreTrainedModel):
     _tied_weights_keys = {
         "cls.predictions.decoder.weight": "bert.embeddings.word_embeddings.weight",
@@ -442,8 +465,8 @@ class BertForSeq2SeqDecoder(BertPreTrainedModel):
             return torch.cat([], dim=0)
         
         return torch.cat(
-            self.output_ids_postprocess_2(
-                self.output_ids_postprocess_1(output_ids),
+            output_ids_postprocess_2(
+                output_ids_postprocess_1(output_ids),
                 device=output_ids[0][0].device
             ),
             dim=0
@@ -595,29 +618,6 @@ class BertForSeq2SeqDecoder(BertPreTrainedModel):
     def get_mask_ids(self, input_ids: torch.Tensor):
         batch_size = input_ids.size(dim=0)
         return input_ids.new(batch_size, 1).fill_(self.mask_word_id)
-
-    def output_ids_postprocess_1(self, output_ids: list[list[torch.Tensor]]):
-        _output_ids: list[list[int]] = [[] for _ in output_ids[0]]
-        for i, _ in enumerate(_output_ids):
-            temp = torch.cat([j[i] for j in output_ids], dim=0)
-            index = 10000
-            for index, d in enumerate(temp.tolist()):
-                if d == 102: break
-            _output_ids[i] = sorted(list(set(temp.tolist()[:index])), reverse=True)
-        return _output_ids
-
-    def output_ids_postprocess_2(self, temp: list[list[int]], device: torch.device):
-        PAD_TOKEN_ID = 0
-        MAX_LABEL_OUTPUT_LENGTH = 10
-        
-        _output_ids: list[torch.Tensor] = []
-        for oi in temp:
-            padded = oi + [PAD_TOKEN_ID] * (MAX_LABEL_OUTPUT_LENGTH - len(oi))
-            if len(oi) > MAX_LABEL_OUTPUT_LENGTH:
-                print(f"Warning: It's possible to get higher length like {len(oi)}. Increase max label output length in the future")
-                padded = padded[:MAX_LABEL_OUTPUT_LENGTH]
-            _output_ids.append(torch.tensor(padded, dtype=torch.long, device=device).unsqueeze(0))
-        return _output_ids
 
     def get_last_attention_probs_list(self):
         return self.last_attention_probs_list
